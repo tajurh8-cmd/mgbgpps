@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#123b70">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PPS Dashboard">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <title>PPS Dashboard V3.1.2</title>
+  <style>
+    :root{--navy:#123b70;--yellow:#ffd400;--red:#e21c2a;--bg:#eef3f9}
+    *{box-sizing:border-box}
+    html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);font-family:Arial,sans-serif}
+    #appFrame{display:block;width:100%;height:100%;border:0;background:#fff}
+    #loading,#offline{
+      position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:
+      linear-gradient(135deg,#0a2b54,var(--navy));color:#fff;z-index:5
+    }
+    #offline{display:none}
+    .box{max-width:360px}
+    .logo{font-size:34px;font-weight:900;margin-bottom:8px}.logo span{color:var(--yellow)}
+    .small{opacity:.8;font-size:13px;line-height:1.5}
+    .spinner{width:44px;height:44px;border:4px solid rgba(255,255,255,.25);border-top-color:var(--yellow);border-radius:50%;margin:22px auto;animation:spin .8s linear infinite}
+    button{border:0;border-radius:10px;padding:12px 18px;background:var(--yellow);color:#123b70;font-weight:800}
+    #installBtn{position:fixed;right:14px;bottom:14px;z-index:8;display:none;box-shadow:0 8px 22px rgba(0,0,0,.2)}
+    @keyframes spin{to{transform:rotate(360deg)}}
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <div class="box">
+      <div class="logo">PPS <span>Dashboard</span></div>
+      <div>Versi 3.1.2</div>
+      <div class="spinner"></div>
+      <div class="small">Membuka aplikasi...</div>
+    </div>
+  </div>
+
+  <div id="offline">
+    <div class="box">
+      <div class="logo">PPS <span>Dashboard</span></div>
+      <h2>Tidak ada koneksi</h2>
+      <p class="small">Aplikasi membutuhkan internet untuk membaca dan menyimpan data Google Sheets.</p>
+      <button onclick="location.reload()">Coba Lagi</button>
+    </div>
+  </div>
+
+  <iframe id="appFrame" title="PPS Dashboard" allow="clipboard-read; clipboard-write"></iframe>
+  <button id="installBtn">Pasang Aplikasi</button>
+
+  <script src="config.js"></script>
+  <script>
+    const frame = document.getElementById('appFrame');
+    const loading = document.getElementById('loading');
+    const offline = document.getElementById('offline');
+    const installBtn = document.getElementById('installBtn');
+
+    function openApp(){
+      if(!navigator.onLine){
+        loading.style.display='none';
+        offline.style.display='grid';
+        return;
+      }
+      if(!window.PPS_APP_URL || window.PPS_APP_URL.includes('TEMPEL_URL')){
+        loading.innerHTML = '<div class="box"><div class="logo">PPS <span>Dashboard</span></div><h2>URL belum diatur</h2><p class="small">Buka file config.js lalu tempel URL Apps Script yang berakhir /exec.</p></div>';
+        return;
+      }
+      frame.src = window.PPS_APP_URL;
+      frame.addEventListener('load',()=>loading.style.display='none',{once:true});
+      setTimeout(()=>loading.style.display='none',8000);
+    }
+
+    window.addEventListener('online',()=>{offline.style.display='none';openApp()});
+    window.addEventListener('offline',()=>{
+      frame.src='about:blank';
+      loading.style.display='none';
+      offline.style.display='grid';
+    });
+
+    let deferredPrompt=null;
+    window.addEventListener('beforeinstallprompt',e=>{
+      e.preventDefault();
+      deferredPrompt=e;
+      installBtn.style.display='block';
+    });
+    installBtn.addEventListener('click',async()=>{
+      if(!deferredPrompt)return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt=null;
+      installBtn.style.display='none';
+    });
+    window.addEventListener('appinstalled',()=>installBtn.style.display='none');
+
+    if('serviceWorker' in navigator){
+      window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js'));
+    }
+
+    openApp();
+  </script>
+</body>
+</html>
