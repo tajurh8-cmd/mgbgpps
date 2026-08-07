@@ -1,11 +1,106 @@
-<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ExpiCheck</title>
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet"><link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet"><link rel="stylesheet" href="style.css"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0d47a1"><link rel="apple-touch-icon" href="icon-192.png"><script>if(!localStorage.getItem('user'))location.href='login.html'</script></head><body>
-<div class="app-shell">
-<header class="topbar"><div class="topbar-row"><div class="brand"><i class="bi bi-list"></i><span>Dashboard</span></div><div class="d-flex align-items-center gap-3"><i class="bi bi-bell fs-5"></i><img class="avatar" src="icon-192.png"></div></div></header>
-<section class="hero-card"><div><div class="eyebrow" id="storeCode">TOKO</div><h1 id="greeting">Halo!</h1><div class="store-line" id="userInfo"></div></div><div class="mascot-bubble">👋</div></section>
-<section class="section"><div class="section-title"><h2>Ringkasan Monitoring</h2><a href="#list">Lihat semua <i class="bi bi-chevron-right"></i></a></div><div class="stat-grid"><div class="stat red"><b id="bawah6">0</b><span>&lt; 6 Bulan</span></div><div class="stat orange"><b id="bulan6_12">0</b><span>6–12 Bulan</span></div><div class="stat blue"><b id="tahun1_2">0</b><span>1–2 Tahun</span></div><div class="stat green"><b id="atas2">0</b><span>&gt; 2 Tahun</span></div></div></section>
-<section class="section"><div class="card-soft p-3"><div class="d-flex justify-content-between"><div><div class="label">TOTAL QTY</div><div class="big" id="totalQty">0</div></div><div class="text-end"><div class="label">TOTAL ITEM</div><div class="big" id="totalItem">0</div></div></div></div></section>
-<section class="section"><div class="section-title"><h2>Produk Berdasarkan Tanggal Tarik</h2></div><div id="list"></div></section>
-</div>
-<nav class="bottom-nav"><a class="active" href="index.html"><i class="bi bi-house-door-fill"></i>Dashboard</a><a href="input.html"><i class="bi bi-upc-scan"></i>Input</a><a href="#list"><i class="bi bi-file-earmark-text"></i>Riwayat</a><a id="adminBtn" class="d-none" href="admin.html"><i class="bi bi-gear"></i>Admin</a><button onclick="logout()"><i class="bi bi-person"></i>Keluar</button></nav>
-<script type="module" src="dashboard.js"></script><script>const u=JSON.parse(localStorage.getItem('user'));document.getElementById('storeCode').textContent=`${u.storeid} - ${u.storename}`;document.getElementById('greeting').textContent=`Halo, ${(u.username||'User').split(' ')[0]}!`;document.getElementById('userInfo').textContent=`${u.username} • ${u.role||'USER'}`;if(['ADMIN','SUPERADMIN'].includes(String(u.role||'').toUpperCase()))document.getElementById('adminBtn').classList.remove('d-none');function logout(){localStorage.removeItem('user');location.href='login.html'}if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('service-worker.js'));</script></body></html>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#123b70">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PPS Dashboard">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <title>PPS Dashboard V3.1.2</title>
+  <style>
+    :root{--navy:#123b70;--yellow:#ffd400;--red:#e21c2a;--bg:#eef3f9}
+    *{box-sizing:border-box}
+    html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);font-family:Arial,sans-serif}
+    #appFrame{display:block;width:100%;height:100%;border:0;background:#fff}
+    #loading,#offline{
+      position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:
+      linear-gradient(135deg,#0a2b54,var(--navy));color:#fff;z-index:5
+    }
+    #offline{display:none}
+    .box{max-width:360px}
+    .logo{font-size:34px;font-weight:900;margin-bottom:8px}.logo span{color:var(--yellow)}
+    .small{opacity:.8;font-size:13px;line-height:1.5}
+    .spinner{width:44px;height:44px;border:4px solid rgba(255,255,255,.25);border-top-color:var(--yellow);border-radius:50%;margin:22px auto;animation:spin .8s linear infinite}
+    button{border:0;border-radius:10px;padding:12px 18px;background:var(--yellow);color:#123b70;font-weight:800}
+    #installBtn{position:fixed;right:14px;bottom:14px;z-index:8;display:none;box-shadow:0 8px 22px rgba(0,0,0,.2)}
+    @keyframes spin{to{transform:rotate(360deg)}}
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <div class="box">
+      <div class="logo">PPS <span>Dashboard</span></div>
+      <div>Versi 3.1.2</div>
+      <div class="spinner"></div>
+      <div class="small">Membuka aplikasi...</div>
+    </div>
+  </div>
+
+  <div id="offline">
+    <div class="box">
+      <div class="logo">PPS <span>Dashboard</span></div>
+      <h2>Tidak ada koneksi</h2>
+      <p class="small">Aplikasi membutuhkan internet untuk membaca dan menyimpan data Google Sheets.</p>
+      <button onclick="location.reload()">Coba Lagi</button>
+    </div>
+  </div>
+
+  <iframe id="appFrame" title="PPS Dashboard" allow="clipboard-read; clipboard-write"></iframe>
+  <button id="installBtn">Pasang Aplikasi</button>
+
+  <script src="config.js"></script>
+  <script>
+    const frame = document.getElementById('appFrame');
+    const loading = document.getElementById('loading');
+    const offline = document.getElementById('offline');
+    const installBtn = document.getElementById('installBtn');
+
+    function openApp(){
+      if(!navigator.onLine){
+        loading.style.display='none';
+        offline.style.display='grid';
+        return;
+      }
+      if(!window.PPS_APP_URL || window.PPS_APP_URL.includes('TEMPEL_URL')){
+        loading.innerHTML = '<div class="box"><div class="logo">PPS <span>Dashboard</span></div><h2>URL belum diatur</h2><p class="small">Buka file config.js lalu tempel URL Apps Script yang berakhir /exec.</p></div>';
+        return;
+      }
+      frame.src = window.PPS_APP_URL;
+      frame.addEventListener('load',()=>loading.style.display='none',{once:true});
+      setTimeout(()=>loading.style.display='none',8000);
+    }
+
+    window.addEventListener('online',()=>{offline.style.display='none';openApp()});
+    window.addEventListener('offline',()=>{
+      frame.src='about:blank';
+      loading.style.display='none';
+      offline.style.display='grid';
+    });
+
+    let deferredPrompt=null;
+    window.addEventListener('beforeinstallprompt',e=>{
+      e.preventDefault();
+      deferredPrompt=e;
+      installBtn.style.display='block';
+    });
+    installBtn.addEventListener('click',async()=>{
+      if(!deferredPrompt)return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt=null;
+      installBtn.style.display='none';
+    });
+    window.addEventListener('appinstalled',()=>installBtn.style.display='none');
+
+    if('serviceWorker' in navigator){
+      window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js'));
+    }
+
+    openApp();
+  </script>
+</body>
+</html>
