@@ -95,7 +95,7 @@ async function checkDeviceAutoLogin() {
   }
 }
 
-// Jalankan pengecekan otomatis
+// Jalankan pengecekan otomatis saat halaman dibuka
 checkDeviceAutoLogin();
 
 // ================= UTILITAS =================
@@ -163,7 +163,7 @@ nikEl.addEventListener("change", async () => {
   }
 });
 
-// ================= LOGIN =================
+// ================= LOGIN (USER TERKUNCI, ADMIN BEBAS MULTI-DEVICE) =================
 window.login = async function () {
   setMessage(msgEl, "");
   const nik = nikEl.value.trim();
@@ -175,8 +175,27 @@ window.login = async function () {
   }
 
   try {
+    // 1. Validasi NIK & password terlebih dahulu untuk mengetahui role
     const user = await readUser(nik);
     if (user.password !== password) throw new Error("Password salah");
+
+    const isAdmin = ["ADMIN", "SUPERADMIN"].includes(user.role);
+
+    // 2. Jika bukan ADMIN/SUPERADMIN, cek kunci device
+    if (!isAdmin) {
+      const deviceId = localStorage.getItem("expicheck_device_id");
+      if (deviceId) {
+        const devSnap = await getDoc(doc(db, "registered_devices", deviceId));
+        if (devSnap.exists() && devSnap.data().active === true) {
+          const boundUserId = String(devSnap.data().userid || "");
+          if (boundUserId && boundUserId !== nik) {
+            throw new Error(
+              `Perangkat ini terkunci untuk ${devSnap.data().username || boundUserId} (${boundUserId}). Hubungi admin untuk reset device.`
+            );
+          }
+        }
+      }
+    }
 
     if (user.mustChangePassword === true) {
       window.pendingPasswordUser = { ...user, nik, enteredPassword: password };
@@ -189,8 +208,11 @@ window.login = async function () {
     delete user.password;
     delete user.mustChangePassword;
 
-    // Daftarkan device ini agar berikutnya langsung login otomatis
-    await registerCurrentDevice(user);
+    // 3. Daftarkan/kunci device hanya untuk USER biasa
+    // (Jika ADMIN login di laptop/HP milik crew, kunci device crew tidak tertimpa)
+    if (!isAdmin) {
+      await registerCurrentDevice(user);
+    }
 
     localStorage.setItem("user", JSON.stringify(user));
     window.location.href = "index.html";
@@ -364,8 +386,10 @@ window.changeForcedPassword = async function () {
     const user = { ...pending };
     delete user.password; delete user.mustChangePassword; delete user.nik; delete user.enteredPassword;
 
-    // Daftarkan device setelah ganti password paksa
-    await registerCurrentDevice(user);
+    const isAdmin = ["ADMIN", "SUPERADMIN"].includes(user.role);
+    if (!isAdmin) {
+      await registerCurrentDevice(user);
+    }
 
     localStorage.setItem("user", JSON.stringify(user));
     window.location.href = "index.html";
