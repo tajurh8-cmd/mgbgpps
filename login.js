@@ -1,7 +1,7 @@
 // ================= FIREBASE =================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
 import {
-  getFirestore, doc, getDoc, setDoc, serverTimestamp
+  getFirestore, doc, getDoc, setDoc, updateDoc, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -22,8 +22,83 @@ const namaEl = $("nama");
 const passEl = $("password");
 const msgEl = $("msg");
 
-nikEl.focus();
+// ================= DEVICE ID HELPERS =================
+function getOrCreateDeviceId() {
+  let deviceId = localStorage.getItem("expicheck_device_id");
+  if (!deviceId) {
+    deviceId = "DEV-" + (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now());
+    localStorage.setItem("expicheck_device_id", deviceId);
+  }
+  return deviceId;
+}
 
+async function registerCurrentDevice(user) {
+  const deviceId = getOrCreateDeviceId();
+  await setDoc(doc(db, "registered_devices", deviceId), {
+    deviceId,
+    userid: user.userid,
+    username: user.username,
+    role: user.role,
+    storeid: user.storeid,
+    storename: user.storename,
+    phone: user.phone || "",
+    active: true,
+    userAgent: navigator.userAgent,
+    registeredAt: serverTimestamp(),
+    lastActive: serverTimestamp()
+  }, { merge: true });
+}
+
+// Auto-login saat halaman login.html dibuka
+async function checkDeviceAutoLogin() {
+  const deviceId = localStorage.getItem("expicheck_device_id");
+  if (!deviceId) {
+    nikEl.focus();
+    return;
+  }
+
+  setMessage(msgEl, "Memeriksa perangkat terdaftar...", true);
+  try {
+    const devRef = doc(db, "registered_devices", deviceId);
+    const devSnap = await getDoc(devRef);
+
+    if (devSnap.exists() && devSnap.data().active === true) {
+      const dev = devSnap.data();
+
+      // Pastikan akun user & toko masih aktif
+      const user = await readUser(dev.userid);
+      delete user.password;
+      delete user.mustChangePassword;
+
+      // Update waktu terakhir aktif
+      await updateDoc(devRef, { lastActive: serverTimestamp() }).catch(() => {});
+
+      localStorage.setItem("user", JSON.stringify(user));
+      window.location.href = "index.html";
+      return;
+    }
+
+    // Jika device belum terdaftar / dinonaktifkan admin
+    localStorage.removeItem("user");
+    setMessage(msgEl, "");
+    nikEl.focus();
+  } catch (err) {
+    console.error("Auto-login gagal:", err);
+    // Fallback offline jika masih ada sesi lokal
+    const cachedUser = localStorage.getItem("user");
+    if (cachedUser) {
+      window.location.href = "index.html";
+    } else {
+      setMessage(msgEl, "");
+      nikEl.focus();
+    }
+  }
+}
+
+// Jalankan pengecekan otomatis
+checkDeviceAutoLogin();
+
+// ================= UTILITAS =================
 function normalizePhone(value) {
   let phone = String(value || "").replace(/\D/g, "");
   if (phone.startsWith("0")) phone = "62" + phone.slice(1);
@@ -42,7 +117,6 @@ async function getStore(storeid) {
 
   const storeSnap = await getDoc(doc(db, "stores", id));
   if (!storeSnap.exists()) throw new Error(`Kode toko ${id} tidak terdaftar`);
-
   if (storeSnap.data().active === false) throw new Error(`Toko ${id} sedang nonaktif`);
 
   const store = storeSnap.data();
@@ -89,6 +163,7 @@ nikEl.addEventListener("change", async () => {
   }
 });
 
+// ================= LOGIN =================
 window.login = async function () {
   setMessage(msgEl, "");
   const nik = nikEl.value.trim();
@@ -113,6 +188,10 @@ window.login = async function () {
 
     delete user.password;
     delete user.mustChangePassword;
+
+    // Daftarkan device ini agar berikutnya langsung login otomatis
+    await registerCurrentDevice(user);
+
     localStorage.setItem("user", JSON.stringify(user));
     window.location.href = "index.html";
   } catch (err) {
@@ -219,7 +298,7 @@ window.registerUser = async function () {
     setMessage(regMsg, err.message || "Registrasi gagal");
   } finally {
     btn.disabled = false;
-    btn.textContent = "Daftar";
+    btn.textContent = "DAFTAR";
   }
 };
 
@@ -231,8 +310,8 @@ $("regConfirm").addEventListener("keydown", e => {
   if (e.key === "Enter") window.registerUser();
 });
 
-
-window.showForgot = function(){
+// ================= FORGOT PASSWORD =================
+window.showForgot = function () {
   $("loginPanel").classList.add("d-none");
   $("registerPanel").classList.add("d-none");
   $("forgotPanel").classList.remove("d-none");
@@ -240,52 +319,56 @@ window.showForgot = function(){
   $("forgotNik").focus();
 };
 
-window.requestPasswordReset = async function(){
-  const nik=$("forgotNik").value.trim();
-  const storeid=$("forgotStoreid").value.trim().toUpperCase();
-  const btn=$("forgotBtn"), msg=$("forgotMsg");
-  setMessage(msg,"");
-  if(!nik||!storeid){setMessage(msg,"NIK dan kode toko wajib diisi");return;}
-  if(!/^\d{6,}$/.test(nik)){setMessage(msg,"NIK minimal 6 digit angka");return;}
-  btn.disabled=true; btn.textContent="Memproses...";
-  try{
-    const ref=doc(db,"users",nik);
-    const u=await getDoc(ref);
-    if(!u.exists() || String(u.data().storeid||"").toUpperCase()!==storeid) throw new Error("Data akun tidak sesuai");
-    if(u.data().active!==true) throw new Error("Akun belum aktif");
-    const temporaryPassword=nik.slice(-6);
-    await setDoc(ref,{
-      password:temporaryPassword,
-      mustChangePassword:true,
-      passwordResetAt:serverTimestamp()
-    },{merge:true});
-    setMessage(msg,"Password berhasil di-reset menjadi 6 digit terakhir NIK. Login lalu buat password baru.",true);
-    nikEl.value=nik;
-  }catch(e){setMessage(msg,e.message||"Reset gagal");}
-  finally{btn.disabled=false;btn.textContent="RESET PASSWORD";}
+window.requestPasswordReset = async function () {
+  const nik = $("forgotNik").value.trim();
+  const storeid = $("forgotStoreid").value.trim().toUpperCase();
+  const btn = $("forgotBtn"), msg = $("forgotMsg");
+  setMessage(msg, "");
+  if (!nik || !storeid) { setMessage(msg, "NIK dan kode toko wajib diisi"); return; }
+  if (!/^\d{6,}$/.test(nik)) { setMessage(msg, "NIK minimal 6 digit angka"); return; }
+  btn.disabled = true; btn.textContent = "Memproses...";
+  try {
+    const ref = doc(db, "users", nik);
+    const u = await getDoc(ref);
+    if (!u.exists() || String(u.data().storeid || "").toUpperCase() !== storeid) throw new Error("Data akun tidak sesuai");
+    if (u.data().active !== true) throw new Error("Akun belum aktif");
+    const temporaryPassword = nik.slice(-6);
+    await setDoc(ref, {
+      password: temporaryPassword,
+      mustChangePassword: true,
+      passwordResetAt: serverTimestamp()
+    }, { merge: true });
+    setMessage(msg, "Password berhasil di-reset menjadi 6 digit terakhir NIK. Login lalu buat password baru.", true);
+    nikEl.value = nik;
+  } catch (e) { setMessage(msg, e.message || "Reset gagal"); }
+  finally { btn.disabled = false; btn.textContent = "RESET PASSWORD"; }
 };
 
-window.changeForcedPassword = async function(){
-  const pending=window.pendingPasswordUser;
-  const password=$("newPassword").value;
-  const confirm=$("confirmNewPassword").value;
-  const msg=$("changePasswordMsg"), btn=$("changePasswordBtn");
-  setMessage(msg,"");
-  if(!pending){setMessage(msg,"Sesi reset tidak ditemukan. Silakan login ulang.");return;}
-  if(password.length<6){setMessage(msg,"Password minimal 6 karakter");return;}
-  if(password===pending.enteredPassword){setMessage(msg,"Password baru tidak boleh sama dengan password sementara");return;}
-  if(password!==confirm){setMessage(msg,"Konfirmasi password tidak sama");return;}
-  btn.disabled=true; btn.textContent="Menyimpan...";
-  try{
-    await setDoc(doc(db,"users",pending.nik),{
+window.changeForcedPassword = async function () {
+  const pending = window.pendingPasswordUser;
+  const password = $("newPassword").value;
+  const confirm = $("confirmNewPassword").value;
+  const msg = $("changePasswordMsg"), btn = $("changePasswordBtn");
+  setMessage(msg, "");
+  if (!pending) { setMessage(msg, "Sesi reset tidak ditemukan. Silakan login ulang."); return; }
+  if (password.length < 6) { setMessage(msg, "Password minimal 6 karakter"); return; }
+  if (password === pending.enteredPassword) { setMessage(msg, "Password baru tidak boleh sama dengan password sementara"); return; }
+  if (password !== confirm) { setMessage(msg, "Konfirmasi password tidak sama"); return; }
+  btn.disabled = true; btn.textContent = "Menyimpan...";
+  try {
+    await setDoc(doc(db, "users", pending.nik), {
       password,
-      mustChangePassword:false,
-      passwordChangedAt:serverTimestamp()
-    },{merge:true});
-    const user={...pending};
+      mustChangePassword: false,
+      passwordChangedAt: serverTimestamp()
+    }, { merge: true });
+    const user = { ...pending };
     delete user.password; delete user.mustChangePassword; delete user.nik; delete user.enteredPassword;
-    localStorage.setItem("user",JSON.stringify(user));
-    window.location.href="index.html";
-  }catch(e){setMessage(msg,e.message||"Gagal mengganti password");}
-  finally{btn.disabled=false;btn.textContent="SIMPAN PASSWORD";}
+
+    // Daftarkan device setelah ganti password paksa
+    await registerCurrentDevice(user);
+
+    localStorage.setItem("user", JSON.stringify(user));
+    window.location.href = "index.html";
+  } catch (e) { setMessage(msg, e.message || "Gagal mengganti password"); }
+  finally { btn.disabled = false; btn.textContent = "SIMPAN PASSWORD"; }
 };
